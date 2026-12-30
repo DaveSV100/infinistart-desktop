@@ -1,0 +1,66 @@
+{
+  "name": "infinistart-desktop",
+  "productName": "InfiniStart",
+  "version": "3.0.0",
+  "description": "InfiniStart para Windows: punto de venta y administración de tu negocio.",
+  "author": {
+    "name": "InfiniStart",
+    "email": "hello@infinistart.com"
+  },
+  "homepage": "https://www.infinistart.com",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist:win": "electron-builder --win nsis --x64 && electron-builder --win nsis --arm64",
+    "dist:linux": "electron-builder --linux AppImage deb --x64 --arm64"
+  },
+  "devDependencies": {
+    "electron": "45.2.2",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "com.infinistart.desktop",
+    "productName": "InfiniStart",
+    "copyright": "© 2026 InfiniStart",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "artifactName": "InfiniStart-${version}-windows-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "InfiniStart",
+      "language": "3082"
+    },
+    "linux": {
+      "icon": "build/icons",
+      "category": "Office",
+      "synopsis": "Punto de venta y administración de tu negocio",
+      "description": "InfiniStart: vende, cobra, controla tu inventario, crédito y cobranza de tu negocio.",
+      "maintainer": "InfiniStart <hello@infinistart.com>",
+      "vendor": "InfiniStart",
+      "executableName": "infinistart",
+      "artifactName": "InfiniStart-${version}-linux-${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Name": "InfiniStart",
+          "Comment": "Punto de venta y administración de tu negocio",
+          "StartupWMClass": "InfiniStart"
+        }
+      }
+    }
+  }
+}

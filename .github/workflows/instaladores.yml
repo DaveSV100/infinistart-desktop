@@ -1,0 +1,95 @@
+name: Instaladores
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, script: "dist:linux", name: linux }
+          - { os: windows-latest, script: "dist:win", name: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm test
+      - run: npm run ${{ matrix.script }}
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.exe
+            dist/*.deb
+            dist/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+  open:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux, file: linux-amd64.deb, image: linux-x86_64.AppImage }
+          - { os: ubuntu-24.04-arm, name: linux, file: linux-arm64.deb, image: linux-arm64.AppImage }
+          - { os: windows-latest, name: windows, file: windows-x64.exe }
+          - { os: windows-11-arm, name: windows, file: windows-arm64.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: "${{ matrix.name }}", path: dist }
+      - name: Install and open (Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter "*${{ matrix.file }}"
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer ended with $($p.ExitCode)" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter InfiniStart.exe | Select-Object -First 1
+          Write-Host $exe.FullName $exe.VersionInfo.ProductVersion
+          Start-Process $exe.FullName -ArgumentList "--remote-debugging-port=9222"
+          node .github/scripts/ver-app.mjs
+          exit $LASTEXITCODE
+      - name: Install and open the .deb
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb ./dist/*${{ matrix.file }}
+          xvfb-run -a infinistart --remote-debugging-port=9222 & 
+          node .github/scripts/ver-app.mjs
+          mv app.png app-deb.png
+          pkill -f infinistart || true
+          sleep 3
+      - name: Open the AppImage
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get install -y -q libfuse2t64
+          chmod +x dist/*${{ matrix.image }}
+          xvfb-run -a ./dist/*${{ matrix.image }} --remote-debugging-port=9222 &
+          node .github/scripts/ver-app.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "pantalla-${{ matrix.os }}", path: "app*.png", retention-days: 3 }
+  publish:
+    needs: open
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "{linux,windows}", path: dist, merge-multiple: true }
+      - run: |
+          ls -l dist
+          test "$(ls dist | wc -l)" = 6
+          gh release upload "v$(node -p "require('./package.json').version")" dist/* --clobber
+        env: { GH_TOKEN: "${{ github.token }}" }

@@ -1,0 +1,246 @@
+// InfiniStart for Windows: the InfiniStart panel in its own window, with every tool the
+// web and the phone apps have, plus silent ticket printing to the business's printer.
+const { app, BrowserWindow, Menu, dialog, nativeTheme, session, shell } = require("electron")
+const fs = require("node:fs")
+const path = require("node:path")
+
+const { SITE, siteOrigin, staysInApp, ticketPath, opensOutside } = require("./links")
+
+const HOME = `${SITE}/app`
+
+// An AppImage can't carry Chromium's setuid sandbox helper, and Ubuntu 24.04+ refuses to
+// start without it. The .deb installs the helper and keeps the sandbox.
+if (process.platform === "linux" && process.env.APPIMAGE) app.commandLine.appendSwitch("no-sandbox")
+const settingsFile = () => path.join(app.getPath("userData"), "settings.json")
+let settings = { printer: null, ticketWidth: 80, bounds: null }
+let win = null
+
+function loadSettings() {
+  try {
+    settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }
+  } catch {
+    // First run or unreadable file: defaults.
+  }
+}
+
+function saveSettings() {
+  try {
+    fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2))
+  } catch {
+    // Not fatal: the choice lasts until the app closes.
+  }
+}
+
+/** Chrome's user agent without the Electron and app tokens, so sign-in pages treat us as a browser. */
+function userAgent() {
+  if (app.userAgentFallback.includes("InfiniStartDesktop/")) return app.userAgentFallback
+  return app.userAgentFallback.replace(/\s(Electron|infinistart-desktop|InfiniStart)\/\S+/g, "") + ` InfiniStartDesktop/${app.getVersion()}`
+}
+
+function createWindow() {
+  const b = settings.bounds
+  win = new BrowserWindow({
+    width: b?.width ?? 1280,
+    height: b?.height ?? 820,
+    x: b?.x,
+    y: b?.y,
+    minWidth: 900,
+    minHeight: 620,
+    title: "InfiniStart",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a1419" : "#f1f5f8",
+    autoHideMenuBar: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: true,
+    },
+  })
+  if (b?.maximized) win.maximize()
+  win.once("ready-to-show", () => win.show())
+  win.on("close", () => {
+    settings.bounds = { ...win.getNormalBounds(), maximized: win.isMaximized() }
+    saveSettings()
+  })
+  guard(win.webContents)
+  win.webContents.on("did-fail-load", (_e, code, _desc, url, isMainFrame) => {
+    // -3 = navigation replaced by another one; not a real failure.
+    if (isMainFrame && code !== -3) win.loadFile(path.join(__dirname, "offline.html"), { query: { url } })
+  })
+  win.loadURL(HOME)
+}
+
+/** Navigation rules shared by every window of the app. */
+function guard(contents) {
+  contents.setUserAgent(userAgent())
+  contents.on("will-navigate", (event, url) => {
+    if (staysInApp(url)) return
+    event.preventDefault()
+    if (opensOutside(url)) shell.openExternal(url)
+  })
+  contents.setWindowOpenHandler(({ url }) => {
+    if (ticketPath(url)) {
+      printTicket(url)
+      return { action: "deny" }
+    }
+    if (new URL(url).origin === siteOrigin()) {
+      // Receipts, public quotes and other pages of ours open in their own window.
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: { width: 520, height: 760, autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true } },
+      }
+    }
+    if (opensOutside(url)) shell.openExternal(url)
+    return { action: "deny" }
+  })
+  contents.on("did-create-window", (child) => guard(child.webContents))
+}
+
+/**
+ * Prints a payment ticket: loads /r/<token>/ticket in a hidden window and sends it to the
+ * ticket printer chosen in the menu (silently), or shows the print dialog if none is chosen.
+ */
+function printTicket(url) {
+  const u = new URL(url)
+  u.searchParams.delete("print")
+  u.searchParams.set("ancho", String(settings.ticketWidth))
+  const printer = settings.printer
+  const hidden = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })
+  hidden.webContents.setUserAgent(userAgent())
+  hidden.webContents.once("did-finish-load", () => {
+    hidden.webContents.print(
+      { silent: Boolean(printer), deviceName: printer ?? undefined, printBackground: false, margins: { marginType: "none" } },
+      (ok, reason) => {
+        hidden.destroy()
+        if (!ok && reason !== "Print job canceled" && reason !== "cancelled") {
+          dialog.showMessageBox(win, {
+            type: "warning",
+            title: "No se pudo imprimir",
+            message: "No se pudo imprimir el ticket.",
+            detail: printer
+              ? `Revisa que la impresora “${printer}” esté encendida y conectada, o elige otra en Archivo → Impresora de tickets.`
+              : "Revisa tu impresora e inténtalo de nuevo.",
+          })
+        }
+      },
+    )
+  })
+  hidden.webContents.once("did-fail-load", () => {
+    hidden.destroy()
+    dialog.showMessageBox(win, { type: "warning", title: "Sin conexión", message: "No se pudo cargar el ticket. Revisa tu conexión a internet." })
+  })
+  hidden.loadURL(u.toString())
+}
+
+async function buildMenu() {
+  const printers = win ? await win.webContents.getPrintersAsync().catch(() => []) : []
+  const pick = (name) => () => {
+    settings.printer = name
+    saveSettings()
+    buildMenu()
+  }
+  const width = (w) => () => {
+    settings.ticketWidth = w
+    saveSettings()
+    buildMenu()
+  }
+  const go = (p) => () => win?.loadURL(`${SITE}${p}`)
+  const template = [
+    {
+      label: "Archivo",
+      submenu: [
+        { label: "Inicio", accelerator: "CmdOrCtrl+Shift+H", click: go("/app") },
+        { label: "Cambiar de negocio", click: go("/negocios") },
+        { type: "separator" },
+        {
+          label: "Impresora de tickets",
+          submenu: [
+            { label: "Preguntar cada vez", type: "radio", checked: !settings.printer, click: pick(null) },
+            { type: "separator" },
+            ...printers.map((p) => ({ label: p.displayName || p.name, type: "radio", checked: settings.printer === p.name, click: pick(p.name) })),
+            ...(printers.length ? [] : [{ label: "No hay impresoras instaladas", enabled: false }]),
+            { type: "separator" },
+            { label: "Actualizar lista", click: () => buildMenu() },
+          ],
+        },
+        {
+          label: "Ancho del ticket",
+          submenu: [
+            { label: "80 mm", type: "radio", checked: settings.ticketWidth !== 58, click: width(80) },
+            { label: "58 mm", type: "radio", checked: settings.ticketWidth === 58, click: width(58) },
+          ],
+        },
+        { type: "separator" },
+        { label: "Salir", role: "quit" },
+      ],
+    },
+    {
+      label: "Editar",
+      submenu: [
+        { label: "Deshacer", role: "undo" },
+        { label: "Rehacer", role: "redo" },
+        { type: "separator" },
+        { label: "Cortar", role: "cut" },
+        { label: "Copiar", role: "copy" },
+        { label: "Pegar", role: "paste" },
+        { label: "Seleccionar todo", role: "selectAll" },
+      ],
+    },
+    {
+      label: "Ver",
+      submenu: [
+        { label: "Atrás", accelerator: "Alt+Left", click: () => win?.webContents.navigationHistory.goBack() },
+        { label: "Adelante", accelerator: "Alt+Right", click: () => win?.webContents.navigationHistory.goForward() },
+        { label: "Recargar", role: "reload" },
+        { type: "separator" },
+        { label: "Aumentar texto", role: "zoomIn" },
+        { label: "Reducir texto", role: "zoomOut" },
+        { label: "Tamaño normal", role: "resetZoom" },
+        { type: "separator" },
+        { label: "Pantalla completa", role: "togglefullscreen" },
+        ...(app.isPackaged ? [] : [{ label: "Herramientas de desarrollo", role: "toggleDevTools" }]),
+      ],
+    },
+    {
+      label: "Ayuda",
+      submenu: [
+        { label: "Soporte", click: () => shell.openExternal(`${SITE}/soporte`) },
+        { label: "Aviso de privacidad", click: () => shell.openExternal(`${SITE}/privacidad`) },
+        { type: "separator" },
+        {
+          label: "Acerca de InfiniStart",
+          click: () => dialog.showMessageBox(win, { title: "InfiniStart", message: `InfiniStart ${app.getVersion()}`, detail: "Punto de venta y administración de tu negocio." }),
+        },
+      ],
+    },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on("second-instance", () => {
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  })
+  app.setAppUserModelId("com.infinistart.desktop")
+  app.whenReady().then(() => {
+    loadSettings()
+    // For the whole session, not only the window: the site's service worker re-fetches page
+    // navigations and would otherwise send Electron's default agent (no desktop sign-in).
+    app.userAgentFallback = userAgent()
+    session.defaultSession.setUserAgent(app.userAgentFallback)
+    // Camera (barcode scanning on the web), clipboard and notifications only for our site.
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => {
+      const ours = staysInApp(contents.getURL()) && new URL(contents.getURL()).origin === siteOrigin()
+      callback(ours && ["media", "clipboard-sanitized-write", "notifications", "fullscreen"].includes(permission))
+    })
+    createWindow()
+    buildMenu()
+  })
+  app.on("window-all-closed", () => app.quit())
+}
