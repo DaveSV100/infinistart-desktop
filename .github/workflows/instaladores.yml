@@ -5,10 +5,11 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, script: "dist:linux", name: linux }
-          - { os: windows-latest, script: "dist:win", name: windows }
+          - { os: ubuntu-latest, build: "npx electron-builder --linux AppImage deb --x64 --arm64 --publish never", name: linux }
+          - { os: windows-latest, build: "npx electron-builder --win nsis --x64 --publish never && npx electron-builder --win nsis --arm64 --publish never", name: windows }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -17,7 +18,7 @@ jobs:
         with: { node-version: 24 }
       - run: npm ci
       - run: npm test
-      - run: npm run ${{ matrix.script }}
+      - run: ${{ matrix.build }}
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - uses: actions/upload-artifact@v4
         with:
