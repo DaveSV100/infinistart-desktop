@@ -21,6 +21,15 @@
       <button id="retry" autofocus>Reintentar</button>
     </main>
     <script>
+      // -200 to -299: the internet works, but the computer can't tell that the site is the real one.
+      const code = Number(new URLSearchParams(location.search).get("code"))
+      if (code <= -200 && code > -300) {
+        document.querySelector("h1").textContent = "No se pudo abrir con seguridad"
+        document.querySelector("p").textContent =
+          code === -201
+            ? "Revisa que la fecha y la hora de esta computadora sean correctas y vuelve a intentarlo."
+            : "Esta computadora no reconoce el certificado de seguridad de InfiniStart. Instala las actualizaciones de Windows y vuelve a intentarlo."
+      }
       const target = new URLSearchParams(location.search).get("url") || "https://www.infinistart.com/app"
       const retry = () => { location.href = /^https?:/.test(target) ? target : "https://www.infinistart.com/app" }
       document.getElementById("retry").addEventListener("click", retry)

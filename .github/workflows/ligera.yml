@@ -1,0 +1,61 @@
+name: Ligera para Windows 7 y 8
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm test
+      - run: npx electron-builder --config ligera.json --win nsis --ia32 --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - name: Every program inside is made for Windows 7 (6.1) or older
+        run: node .github/scripts/para-windows-7.mjs dist
+      - uses: actions/upload-artifact@v4
+        with: { name: ligera, path: "dist/*.exe", if-no-files-found: error, compression-level: 0, retention-days: 3 }
+  open:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-2022, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: ligera, path: dist }
+      - name: Install and open
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter "*.exe"
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer ended with $($p.ExitCode)" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "InfiniStart Ligera.exe" | Select-Object -First 1
+          Write-Host $exe.FullName $exe.VersionInfo.ProductVersion
+          Start-Process $exe.FullName -ArgumentList "--remote-debugging-port=9222"
+          node .github/scripts/ver-app.mjs
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "ligera-${{ matrix.os }}", path: "app*.png", retention-days: 3 }
+  publish:
+    needs: open
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ligera, path: dist }
+      - run: |
+          ls -l dist
+          test "$(ls dist | wc -l)" = 1
+          gh release upload "v$(node -p "require('./package.json').version")" dist/* --clobber
+        env: { GH_TOKEN: "${{ github.token }}" }

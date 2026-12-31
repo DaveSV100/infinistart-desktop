@@ -5,8 +5,14 @@ const fs = require("node:fs")
 const path = require("node:path")
 
 const { SITE, siteOrigin, staysInApp, ticketPath, opensOutside } = require("./links")
+const { secondLook } = require("./certificates")
 
 const HOME = `${SITE}/app`
+
+// InfiniStart Ligera (Windows 7, 8 and 8.1) is this same program on the last engine that opens there: see ligera.json.
+const LIGHT = Number(process.versions.chrome.split(".")[0]) < 111
+const NAME = LIGHT ? "InfiniStart Ligera" : "InfiniStart"
+const PRELOAD = path.join(__dirname, LIGHT ? "preload-ligera.js" : "preload.js")
 
 // An AppImage can't carry Chromium's setuid sandbox helper, and Ubuntu 24.04+ refuses to
 // start without it. The .deb installs the helper and keeps the sandbox.
@@ -34,7 +40,7 @@ function saveSettings() {
 /** Chrome's user agent without the Electron and app tokens, so sign-in pages treat us as a browser. */
 function userAgent() {
   if (app.userAgentFallback.includes("InfiniStartDesktop/")) return app.userAgentFallback
-  return app.userAgentFallback.replace(/\s(Electron|infinistart-desktop|InfiniStart)\/\S+/g, "") + ` InfiniStartDesktop/${app.getVersion()}`
+  return app.userAgentFallback.replace(/\s(Electron|infinistart-desktop|InfiniStart( Ligera)?)\/\S+/g, "") + ` InfiniStartDesktop/${app.getVersion()}`
 }
 
 function createWindow() {
@@ -46,12 +52,12 @@ function createWindow() {
     y: b?.y,
     minWidth: 900,
     minHeight: 620,
-    title: "InfiniStart",
+    title: NAME,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a1419" : "#f1f5f8",
     autoHideMenuBar: false,
     show: false,
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: PRELOAD,
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -67,7 +73,7 @@ function createWindow() {
   guard(win.webContents)
   win.webContents.on("did-fail-load", (_e, code, _desc, url, isMainFrame) => {
     // -3 = navigation replaced by another one; not a real failure.
-    if (isMainFrame && code !== -3) win.loadFile(path.join(__dirname, "offline.html"), { query: { url } })
+    if (isMainFrame && code !== -3) win.loadFile(path.join(__dirname, "offline.html"), { query: { url, code: String(code) } })
   })
   win.loadURL(HOME)
 }
@@ -89,7 +95,7 @@ function guard(contents) {
       // Receipts, public quotes and other pages of ours open in their own window.
       return {
         action: "allow",
-        overrideBrowserWindowOptions: { width: 520, height: 760, autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true } },
+        overrideBrowserWindowOptions: { width: 520, height: 760, autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true, ...(LIGHT && { preload: PRELOAD }) } },
       }
     }
     if (opensOutside(url)) shell.openExternal(url)
@@ -146,6 +152,8 @@ async function buildMenu() {
     saveSettings()
     buildMenu()
   }
+  // The light engine has the same two under their old names.
+  const history = () => win?.webContents.navigationHistory ?? win?.webContents
   const go = (p) => () => win?.loadURL(`${SITE}${p}`)
   const template = [
     {
@@ -191,8 +199,8 @@ async function buildMenu() {
     {
       label: "Ver",
       submenu: [
-        { label: "Atrás", accelerator: "Alt+Left", click: () => win?.webContents.navigationHistory.goBack() },
-        { label: "Adelante", accelerator: "Alt+Right", click: () => win?.webContents.navigationHistory.goForward() },
+        { label: "Atrás", accelerator: "Alt+Left", click: () => history()?.goBack() },
+        { label: "Adelante", accelerator: "Alt+Right", click: () => history()?.goForward() },
         { label: "Recargar", role: "reload" },
         { type: "separator" },
         { label: "Aumentar texto", role: "zoomIn" },
@@ -210,8 +218,8 @@ async function buildMenu() {
         { label: "Aviso de privacidad", click: () => shell.openExternal(`${SITE}/privacidad`) },
         { type: "separator" },
         {
-          label: "Acerca de InfiniStart",
-          click: () => dialog.showMessageBox(win, { title: "InfiniStart", message: `InfiniStart ${app.getVersion()}`, detail: "Punto de venta y administración de tu negocio." }),
+          label: `Acerca de ${NAME}`,
+          click: () => dialog.showMessageBox(win, { title: NAME, message: `${NAME} ${app.getVersion()}`, detail: LIGHT ? "Para Windows 7, 8 y 8.1. Si tu computadora tiene Windows 10 u 11, instala la versión normal desde infinistart.com/descargar." : "Punto de venta y administración de tu negocio." }),
         },
       ],
     },
@@ -227,7 +235,7 @@ if (!app.requestSingleInstanceLock()) {
     if (win.isMinimized()) win.restore()
     win.focus()
   })
-  app.setAppUserModelId("com.infinistart.desktop")
+  app.setAppUserModelId(LIGHT ? "com.infinistart.ligera" : "com.infinistart.desktop")
   app.whenReady().then(() => {
     loadSettings()
     // For the whole session, not only the window: the site's service worker re-fetches page
@@ -239,6 +247,7 @@ if (!app.requestSingleInstanceLock()) {
       const ours = staysInApp(contents.getURL()) && new URL(contents.getURL()).origin === siteOrigin()
       callback(ours && ["media", "clipboard-sanitized-write", "notifications", "fullscreen"].includes(permission))
     })
+    if (LIGHT) session.defaultSession.setCertificateVerifyProc(secondLook(SITE))
     createWindow()
     buildMenu()
   })

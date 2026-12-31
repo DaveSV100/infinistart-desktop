@@ -1,0 +1,33 @@
+{
+  "electronVersion": "22.3.27",
+  "appId": "com.infinistart.ligera",
+  "productName": "InfiniStart Ligera",
+  "copyright": "© 2026 InfiniStart",
+  "directories": {
+    "output": "dist",
+    "buildResources": "build"
+  },
+  "files": [
+    "src/**/*",
+    "package.json"
+  ],
+  "extraMetadata": {
+    "name": "infinistart-ligera",
+    "productName": "InfiniStart Ligera",
+    "description": "InfiniStart Ligera para Windows 7 y 8: punto de venta y administración de tu negocio."
+  },
+  "win": {
+    "icon": "build/icon.png",
+    "artifactName": "InfiniStart-Ligera-${version}-windows-7-8.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "InfiniStart Ligera",
+    "language": "3082",
+    "differentialPackage": false
+  }
+}
