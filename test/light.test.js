@@ -1,7 +1,7 @@
 const test = require("node:test")
 const assert = require("node:assert")
 const vm = require("node:vm")
-const { channels, forOldEngine, forInline, addWhatIsMissing } = require("../src/preload-ligera")
+const { channels, forOldEngine, forInline, addWhatIsMissing } = require("../src/preload-light")
 
 const SITE = "https://www.infinistart.com/_next/static/chunks/a.css"
 

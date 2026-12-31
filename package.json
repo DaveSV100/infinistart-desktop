@@ -14,7 +14,7 @@
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "dist:win": "electron-builder --win nsis --x64 && electron-builder --win nsis --arm64",
-    "dist:ligera": "electron-builder --config ligera.json --win nsis --ia32",
+    "dist:light": "electron-builder --config light.json --win nsis --ia32",
     "dist:linux": "electron-builder --linux AppImage deb --x64 --arm64"
   },
   "devDependencies": {

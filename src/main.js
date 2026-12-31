@@ -9,10 +9,10 @@ const { secondLook } = require("./certificates")
 
 const HOME = `${SITE}/app`
 
-// InfiniStart Ligera (Windows 7, 8 and 8.1) is this same program on the last engine that opens there: see ligera.json.
+// InfiniStart Light (Windows 7, 8 and 8.1) is this same program on the last engine that opens there: see light.json.
 const LIGHT = Number(process.versions.chrome.split(".")[0]) < 111
-const NAME = LIGHT ? "InfiniStart Ligera" : "InfiniStart"
-const PRELOAD = path.join(__dirname, LIGHT ? "preload-ligera.js" : "preload.js")
+const NAME = LIGHT ? "InfiniStart Light" : "InfiniStart"
+const PRELOAD = path.join(__dirname, LIGHT ? "preload-light.js" : "preload.js")
 
 // An AppImage can't carry Chromium's setuid sandbox helper, and Ubuntu 24.04+ refuses to
 // start without it. The .deb installs the helper and keeps the sandbox.
@@ -40,7 +40,7 @@ function saveSettings() {
 /** Chrome's user agent without the Electron and app tokens, so sign-in pages treat us as a browser. */
 function userAgent() {
   if (app.userAgentFallback.includes("InfiniStartDesktop/")) return app.userAgentFallback
-  return app.userAgentFallback.replace(/\s(Electron|infinistart-desktop|InfiniStart( Ligera)?)\/\S+/g, "") + ` InfiniStartDesktop/${app.getVersion()}`
+  return app.userAgentFallback.replace(/\s(Electron|infinistart-desktop|InfiniStart( Light)?)\/\S+/g, "") + ` InfiniStartDesktop/${app.getVersion()}`
 }
 
 function createWindow() {

@@ -1,7 +1,7 @@
-// InfiniStart Ligera, for Windows 7, 8 and 8.1. Its engine (Chromium 108) is the last one that opens there, and it
+// InfiniStart Light, for Windows 7, 8 and 8.1. Its engine (Chromium 108) is the last one that opens there, and it
 // doesn't know color-mix(), so the site would paint every translucent color solid. This writes them the old way:
 //   color-mix(in oklab, var(--primary) 10%, transparent)  ->  rgb(var(--primary--rgb) / 10%)
-// Only "electron" can be required here (sandbox), so everything is in this file. Tested in test/ligera.test.js.
+// Only "electron" can be required here (sandbox), so everything is in this file. Tested in test/light.test.js.
 
 /** "14 114 148" of a hex or rgb() color; null when it isn't one. */
 function channels(value) {
