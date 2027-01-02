@@ -1,8 +1,8 @@
 {
   "name": "infinistart-desktop",
   "productName": "InfiniStart",
-  "version": "3.0.0",
-  "description": "InfiniStart para Windows: punto de venta y administración de tu negocio.",
+  "version": "3.5.0",
+  "description": "InfiniStart para tu computadora: todo tu negocio en un solo lugar.",
   "author": {
     "name": "InfiniStart",
     "email": "hello@infinistart.com"
@@ -24,7 +24,7 @@
   "build": {
     "appId": "com.infinistart.desktop",
     "productName": "InfiniStart",
-    "copyright": "© 2026 InfiniStart",
+    "copyright": "© 2027 InfiniStart",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -49,7 +49,7 @@
     "linux": {
       "icon": "build/icons",
       "category": "Office",
-      "synopsis": "Punto de venta y administración de tu negocio",
+      "synopsis": "Todo tu negocio en un solo lugar",
       "description": "InfiniStart: vende, cobra, controla tu inventario, crédito y cobranza de tu negocio.",
       "maintainer": "InfiniStart <hello@infinistart.com>",
       "vendor": "InfiniStart",
@@ -58,7 +58,7 @@
       "desktop": {
         "entry": {
           "Name": "InfiniStart",
-          "Comment": "Punto de venta y administración de tu negocio",
+          "Comment": "Todo tu negocio en un solo lugar",
           "StartupWMClass": "InfiniStart"
         }
       }

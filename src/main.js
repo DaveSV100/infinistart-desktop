@@ -219,7 +219,7 @@ async function buildMenu() {
         { type: "separator" },
         {
           label: `Acerca de ${NAME}`,
-          click: () => dialog.showMessageBox(win, { title: NAME, message: `${NAME} ${app.getVersion()}`, detail: LIGHT ? "Para Windows 7, 8 y 8.1. Si tu computadora tiene Windows 10 u 11, instala la versión normal desde infinistart.com/descargar." : "Punto de venta y administración de tu negocio." }),
+          click: () => dialog.showMessageBox(win, { title: NAME, message: `${NAME} ${app.getVersion()}`, detail: LIGHT ? "Para Windows 7, 8 y 8.1. Si tu computadora tiene Windows 10 u 11, instala la versión normal desde infinistart.com/descargar." : "Todo tu negocio en un solo lugar: ventas, inventario, clientes, cobranza, facturas y finanzas." }),
         },
       ],
     },
