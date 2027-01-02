@@ -1,13 +1,16 @@
 // InfiniStart for Windows: the InfiniStart panel in its own window, with every tool the
 // web and the phone apps have, plus silent ticket printing to the business's printer.
-const { app, BrowserWindow, Menu, dialog, nativeTheme, session, shell } = require("electron")
+const { app, BrowserWindow, Menu, dialog, nativeTheme, screen, session, shell } = require("electron")
 const fs = require("node:fs")
 const path = require("node:path")
 
-const { SITE, siteOrigin, staysInApp, ticketPath, opensOutside } = require("./links")
+const { SITE, siteOrigin, staysInApp, ticketPath, opensOutside, isPanel } = require("./links")
+const { beside, sideBySide } = require("./windows")
 const { secondLook } = require("./certificates")
 
 const HOME = `${SITE}/app`
+/** Said to the program that is already open: one more window. */
+const NEW = "--new-window"
 
 // InfiniStart Light (Windows 7, 8 and 8.1) is this same program on the last engine that opens there: see light.json.
 const LIGHT = Number(process.versions.chrome.split(".")[0]) < 111
@@ -19,7 +22,9 @@ const PRELOAD = path.join(__dirname, LIGHT ? "preload-light.js" : "preload.js")
 if (process.platform === "linux" && process.env.APPIMAGE) app.commandLine.appendSwitch("no-sandbox")
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json")
 let settings = { printer: null, ticketWidth: 80, bounds: null }
-let win = null
+/** The windows of the panel, the one used last at the end. Receipts and other small ones aren't here. */
+let windows = []
+const current = () => windows[windows.length - 1] ?? null
 
 function loadSettings() {
   try {
@@ -43,15 +48,17 @@ function userAgent() {
   return app.userAgentFallback.replace(/\s(Electron|infinistart-desktop|InfiniStart( Light)?)\/\S+/g, "") + ` InfiniStartDesktop/${app.getVersion()}`
 }
 
-function createWindow() {
-  const b = settings.bounds
-  win = new BrowserWindow({
+/** A window of the panel. Each one is on its own page, and may be in another business. */
+function createWindow(url = HOME) {
+  const last = current(), saved = settings.bounds
+  const b = last ? beside(last.getNormalBounds(), screen.getDisplayMatching(last.getBounds()).workArea) : saved
+  const win = new BrowserWindow({
     width: b?.width ?? 1280,
     height: b?.height ?? 820,
     x: b?.x,
     y: b?.y,
-    minWidth: 900,
-    minHeight: 620,
+    minWidth: 400,
+    minHeight: 360,
     title: NAME,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a1419" : "#f1f5f8",
     autoHideMenuBar: false,
@@ -64,18 +71,46 @@ function createWindow() {
       spellcheck: true,
     },
   })
-  if (b?.maximized) win.maximize()
+  windows.push(win)
+  if (!last && saved?.maximized) win.maximize()
   win.once("ready-to-show", () => win.show())
+  win.on("focus", () => { windows = [...windows.filter((w) => w !== win), win] })
   win.on("close", () => {
     settings.bounds = { ...win.getNormalBounds(), maximized: win.isMaximized() }
     saveSettings()
   })
+  win.on("closed", () => { windows = windows.filter((w) => w !== win) })
   guard(win.webContents)
   win.webContents.on("did-fail-load", (_e, code, _desc, url, isMainFrame) => {
     // -3 = navigation replaced by another one; not a real failure.
     if (isMainFrame && code !== -3) win.loadFile(path.join(__dirname, "offline.html"), { query: { url, code: String(code) } })
   })
-  win.loadURL(HOME)
+  win.webContents.on("context-menu", (_e, at) => contextMenu(win, at))
+  win.loadURL(url)
+  return win
+}
+
+/** Another one, where the person is now: to see two things at once they only change one of them. */
+function anotherWindow() {
+  const now = current()?.webContents.getURL()
+  createWindow(now && isPanel(now) ? now : HOME)
+}
+
+/** Every window of the panel, one beside the other on its screen. */
+function arrange() {
+  const all = windows.filter((w) => !w.isMinimized())
+  if (!all.length) return
+  const area = screen.getDisplayMatching(current().getBounds()).workArea
+  sideBySide(all.length, area).forEach((b, i) => { all[i].unmaximize(); all[i].setBounds(b) })
+}
+
+/** Right click: a section in another window, and what is needed to copy and paste. */
+function contextMenu(win, at) {
+  const items = []
+  if (at.linkURL && isPanel(at.linkURL)) items.push({ label: "Abrir en otra ventana", click: () => createWindow(at.linkURL) })
+  if (at.isEditable) items.push({ label: "Cortar", role: "cut", enabled: at.editFlags.canCut }, { label: "Copiar", role: "copy", enabled: at.editFlags.canCopy }, { label: "Pegar", role: "paste", enabled: at.editFlags.canPaste })
+  else if (at.selectionText.trim()) items.push({ label: "Copiar", role: "copy" })
+  if (items.length) Menu.buildFromTemplate(items).popup({ window: win })
 }
 
 /** Navigation rules shared by every window of the app. */
@@ -89,6 +124,11 @@ function guard(contents) {
   contents.setWindowOpenHandler(({ url }) => {
     if (ticketPath(url)) {
       printTicket(url)
+      return { action: "deny" }
+    }
+    // A section, with Ctrl and a click or from "Abrir otra ventana".
+    if (isPanel(url)) {
+      createWindow(url)
       return { action: "deny" }
     }
     if (new URL(url).origin === siteOrigin()) {
@@ -121,7 +161,7 @@ function printTicket(url) {
       (ok, reason) => {
         hidden.destroy()
         if (!ok && reason !== "Print job canceled" && reason !== "cancelled") {
-          dialog.showMessageBox(win, {
+          ask({
             type: "warning",
             title: "No se pudo imprimir",
             message: "No se pudo imprimir el ticket.",
@@ -135,13 +175,16 @@ function printTicket(url) {
   })
   hidden.webContents.once("did-fail-load", () => {
     hidden.destroy()
-    dialog.showMessageBox(win, { type: "warning", title: "Sin conexión", message: "No se pudo cargar el ticket. Revisa tu conexión a internet." })
+    ask({ type: "warning", title: "Sin conexión", message: "No se pudo cargar el ticket. Revisa tu conexión a internet." })
   })
   hidden.loadURL(u.toString())
 }
 
+/** A message over the window in use. */
+const ask = (options) => (current() ? dialog.showMessageBox(current(), options) : dialog.showMessageBox(options))
+
 async function buildMenu() {
-  const printers = win ? await win.webContents.getPrintersAsync().catch(() => []) : []
+  const printers = (await current()?.webContents.getPrintersAsync().catch(() => [])) ?? []
   const pick = (name) => () => {
     settings.printer = name
     saveSettings()
@@ -153,12 +196,15 @@ async function buildMenu() {
     buildMenu()
   }
   // The light engine has the same two under their old names.
-  const history = () => win?.webContents.navigationHistory ?? win?.webContents
-  const go = (p) => () => win?.loadURL(`${SITE}${p}`)
+  const history = () => current()?.webContents.navigationHistory ?? current()?.webContents
+  const go = (p) => () => current()?.loadURL(`${SITE}${p}`)
   const template = [
     {
       label: "Archivo",
       submenu: [
+        { label: "Nueva ventana", accelerator: "CmdOrCtrl+N", click: anotherWindow },
+        { label: "Cerrar ventana", accelerator: "CmdOrCtrl+W", role: "close" },
+        { type: "separator" },
         { label: "Inicio", accelerator: "CmdOrCtrl+Shift+H", click: go("/app") },
         { label: "Cambiar de negocio", click: go("/negocios") },
         { type: "separator" },
@@ -207,6 +253,7 @@ async function buildMenu() {
         { label: "Reducir texto", role: "zoomOut" },
         { label: "Tamaño normal", role: "resetZoom" },
         { type: "separator" },
+        { label: "Ventanas lado a lado", accelerator: "CmdOrCtrl+Shift+L", click: arrange },
         { label: "Pantalla completa", role: "togglefullscreen" },
         ...(app.isPackaged ? [] : [{ label: "Herramientas de desarrollo", role: "toggleDevTools" }]),
       ],
@@ -219,7 +266,7 @@ async function buildMenu() {
         { type: "separator" },
         {
           label: `Acerca de ${NAME}`,
-          click: () => dialog.showMessageBox(win, { title: NAME, message: `${NAME} ${app.getVersion()}`, detail: LIGHT ? "Para Windows 7, 8 y 8.1. Si tu computadora tiene Windows 10 u 11, instala la versión normal desde infinistart.com/descargar." : "Todo tu negocio en un solo lugar: ventas, inventario, clientes, cobranza, facturas y finanzas." }),
+          click: () => ask({ title: NAME, message: `${NAME} ${app.getVersion()}`, detail: LIGHT ? "Para Windows 7, 8 y 8.1. Si tu computadora tiene Windows 10 u 11, instala la versión normal desde infinistart.com/descargar." : "Todo tu negocio en un solo lugar: ventas, inventario, clientes, cobranza, facturas y finanzas." }),
         },
       ],
     },
@@ -230,8 +277,9 @@ async function buildMenu() {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on("second-instance", () => {
-    if (!win) return
+  app.on("second-instance", (_e, args) => {
+    const win = current()
+    if (!win || args.includes(NEW)) return anotherWindow()
     if (win.isMinimized()) win.restore()
     win.focus()
   })
@@ -250,6 +298,8 @@ if (!app.requestSingleInstanceLock()) {
     if (LIGHT) session.defaultSession.setCertificateVerifyProc(secondLook(SITE))
     createWindow()
     buildMenu()
+    // Right click on its icon of the taskbar.
+    if (process.platform === "win32" && app.isPackaged) app.setUserTasks([{ program: process.execPath, arguments: NEW, iconPath: process.execPath, iconIndex: 0, title: "Nueva ventana", description: "Abre otra ventana de InfiniStart" }])
   })
   app.on("window-all-closed", () => app.quit())
 }

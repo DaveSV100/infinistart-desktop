@@ -25,6 +25,17 @@ function staysInApp(url, site = SITE) {
   return u.protocol === "https:" && AUTH_HOSTS.some((h) => h.test(u.hostname))
 }
 
+/** A page of the panel: it has its own window, with the menu and the size of the first one. */
+function isPanel(url, site = SITE) {
+  try {
+    const u = new URL(url)
+    // What is only opened to be printed stays small.
+    return u.origin === siteOrigin(site) && /^\/(app|negocios|cuenta)(\/|$)/.test(u.pathname) && !u.searchParams.has("print")
+  } catch {
+    return false
+  }
+}
+
 /** A payment ticket of our site: /r/<token>/ticket (printed to the ticket printer). */
 function ticketPath(url, site = SITE) {
   try {
@@ -46,4 +57,4 @@ function opensOutside(url) {
   }
 }
 
-module.exports = { SITE, siteOrigin, staysInApp, ticketPath, opensOutside }
+module.exports = { SITE, siteOrigin, staysInApp, ticketPath, opensOutside, isPanel }
